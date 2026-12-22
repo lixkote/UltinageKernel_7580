@@ -13,6 +13,7 @@
 #include <mach/asv-exynos_cal.h>
 #include <mach/asv-exynos7580.h>
 #include <linux/types.h>
+#include <linux/kernel.h>
 #include <plat/cpu.h>
 
 static ASV_BANK0 asv_bank0;
@@ -188,8 +189,17 @@ u32 cal_check_ssa(u32 id, u32 uvol)
 		return uvol;
 }
 
+/*
+ * samsung just copied the 1.6 volts to everything above it, way too low for real oc.
+ * +37.5mv per 100mhz over 1.6, never above 1.35v
+ */
+#define ARM_LV_1600	SYSC_DVFS_L4
+#define OC_STEP_UV	37500
+#define OC_MAX_UV	1350000
+
 u32 cal_get_volt(u32 id, s32 level)
 {
+	u32 oc_uv = 0;
 	u32 volt, asvgrp, idx;
 	u32 minlvl = cal_get_min_lv(id);
 	const u32 *p_table;
@@ -201,6 +211,11 @@ u32 cal_get_volt(u32 id, s32 level)
 
 	if (level >= minlvl)
 		level = minlvl;
+
+	if ((id == SYSC_DVFS_CPU || id == SYSC_DVFS_APL) && level < ARM_LV_1600) {
+		oc_uv = (ARM_LV_1600 - level) * OC_STEP_UV;
+		level = ARM_LV_1600;
+	}
 	idx = level;
 
 	p_table = ((id == SYSC_DVFS_CPU) ? volt_table_arm[idx]:
@@ -219,6 +234,8 @@ u32 cal_get_volt(u32 id, s32 level)
 	asvgrp = cal_get_asv_grp(id, level);
 
 	volt = p_table[asvgrp + 1];
+	if (oc_uv)
+		volt = min_t(u32, volt + oc_uv, OC_MAX_UV);
 	volt = cal_check_ssa(id, volt);
 
 	return volt;
@@ -235,6 +252,10 @@ u32 cal_get_abb(u32 id, s32 level)
 
 	if (level >= min_lvl)
 		level = min_lvl;
+
+	/* weak bins need the 1.6 body bias up there too */
+	if ((id == SYSC_DVFS_CPU || id == SYSC_DVFS_APL) && level < ARM_LV_1600)
+		level = ARM_LV_1600;
 	idx = level;
 
 	p_table = ((id == SYSC_DVFS_CPU) ? abb_table_arm[idx]:

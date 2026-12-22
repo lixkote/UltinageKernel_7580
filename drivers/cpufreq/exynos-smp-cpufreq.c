@@ -53,6 +53,14 @@
 #define MIN_COLD_VOLTAGE	950000
 #define COLD_VOLT_OFFSET	37500
 
+/* the qos cap was stuck at 1.6 so the oc never kicked in. s5neo only, a3 stays at 1.6 */
+#ifdef CONFIG_CAMERA_S5NEO
+#define MAX_FREQ		1800000
+#else
+#define MAX_FREQ		1600000
+#endif
+#define MAX_FREQ_V1		1500000
+
 #define APLL_FREQ(f, a0, a1, a2, a3, a4, a5, a6, b0, b1, m, p, s) \
 	{ \
 		.freq = (f) * 1000, \
@@ -95,6 +103,8 @@ static struct {
 	 * clock divider for SCLK_CPU_PLL, SCLK_HPM_CPU
 	 * PLL M, P, S
 	 */
+	APLL_FREQ(1800000, 0, 0, 7, 7, 2, 7, 3, 7, 7, 276, 4, 0),
+	APLL_FREQ(1700000, 0, 0, 7, 7, 2, 7, 3, 7, 7, 262, 4, 0),
 	APLL_FREQ(1600000, 0, 0, 7, 7, 2, 7, 3, 7, 7, 246, 4, 0),
 	APLL_FREQ(1500000, 0, 0, 7, 7, 2, 7, 3, 7, 7, 230, 4, 0),
 	APLL_FREQ(1400000, 0, 0, 7, 7, 2, 7, 3, 7, 7, 216, 4, 0),
@@ -112,6 +122,8 @@ static struct {
 };
 
 static unsigned int exynos_bus_table[] = {
+	825000, /* 1.8GHz */
+	825000, /* 1.7GHz */
 	825000, /* 1.6GHz */
 	825000, /* 1.5GHz */
 	825000, /* 1.4GHz */
@@ -887,7 +899,7 @@ static int exynos_cpufreq_init(struct cpufreq_policy *policy)
 {
 	u32 cur_cluster = cpu_to_cluster(policy->cpu);
 	struct device *cpu_dev;
-	int ret;
+	int i, ret;
 
 	cpu_dev = get_cpu_device(policy->cpu);
 	if (!cpu_dev) {
@@ -915,7 +927,15 @@ static int exynos_cpufreq_init(struct cpufreq_policy *policy)
 	policy->cur = exynos_cpufreq_get(policy->cpu);
 	/* Later this code will be removed. This is for first lot */
 	policy->cpuinfo.min_freq = 400000;
-	freq_table[cur_cluster][13].frequency = CPUFREQ_ENTRY_INVALID;
+	/* kill 300mhz by value, the old [13] index was killing 400 and the 101C throttle with it */
+	for (i = 0; freq_table[cur_cluster][i].frequency != CPUFREQ_TABLE_END; i++) {
+		unsigned int f = freq_table[cur_cluster][i].frequency;
+
+		if (f < 400000 || f > MAX_FREQ ||
+		    (soc_is_exynos7580_v1() && f > MAX_FREQ_V1))
+			freq_table[cur_cluster][i].frequency = CPUFREQ_ENTRY_INVALID;
+	}
+	policy->cpuinfo.max_freq = MAX_FREQ;
 
 	if (samsung_rev() == EXYNOS7580_REV_0) {
 		if (!support_full_frequency())
@@ -923,12 +943,8 @@ static int exynos_cpufreq_init(struct cpufreq_policy *policy)
 		else
 			policy->cpuinfo.max_freq = 1400000;
 	} else if (soc_is_exynos7580_v1()) {
-		policy->cpuinfo.max_freq = 1500000;
-		freq_table[cur_cluster][0].frequency = CPUFREQ_ENTRY_INVALID;
+		policy->cpuinfo.max_freq = MAX_FREQ_V1;
 	}
-
-	if (soc_is_exynos7580_v1())
-		policy->cpuinfo.max_freq = 1500000;
 
 	cpumask_copy(policy->cpus, topology_core_cpumask(policy->cpu));
 
@@ -1045,17 +1061,13 @@ static ssize_t store_cpufreq_max_limit(struct kobject *kobj, struct attribute *a
 {
 	int i;
 	int ret, freq;
-	int index = 0;
 
 	ret = sscanf(buf, "%d", &freq);
 	if (ret != 1)
 		return -EINVAL;
 
-	if (soc_is_exynos7580_v1())
-		index = 1;
-
 	if (freq < 0)
-		freq = apll_freq[index].freq / 1000;
+		freq = soc_is_exynos7580_v1() ? MAX_FREQ_V1 : MAX_FREQ;
 
 	for (i = 0; i < CL_END; i++)
 		pm_qos_update_request(&cluster_qos_max[i], freq);
@@ -1357,17 +1369,17 @@ static int exynos_smp_probe(struct platform_device *pdev)
 
 	if (soc_is_exynos7580_v1()) {
 		pm_qos_add_request(&pm_qos_mif, PM_QOS_BUS_THROUGHPUT, exynos_bus_table[ARRAY_SIZE(apll_freq) - 2]);
-		pm_qos_add_request(&cluster_qos_max[CL_ZERO], PM_QOS_CLUSTER0_FREQ_MAX, apll_freq[1].freq / 1000);
+		pm_qos_add_request(&cluster_qos_max[CL_ZERO], PM_QOS_CLUSTER0_FREQ_MAX, MAX_FREQ_V1);
 #ifndef CONFIG_EXYNOS7580_QUAD
-		pm_qos_add_request(&cluster_qos_max[CL_ONE], PM_QOS_CLUSTER1_FREQ_MAX, apll_freq[1].freq / 1000);
-		maxlock_freq = apll_freq[1].freq / 1000;
+		pm_qos_add_request(&cluster_qos_max[CL_ONE], PM_QOS_CLUSTER1_FREQ_MAX, MAX_FREQ_V1);
+		maxlock_freq = MAX_FREQ_V1;
 #endif
 	} else {
 		pm_qos_add_request(&pm_qos_mif, PM_QOS_BUS_THROUGHPUT, exynos_bus_table[ARRAY_SIZE(apll_freq) - 1]);
-		pm_qos_add_request(&cluster_qos_max[CL_ZERO], PM_QOS_CLUSTER0_FREQ_MAX, apll_freq[0].freq / 1000);
+		pm_qos_add_request(&cluster_qos_max[CL_ZERO], PM_QOS_CLUSTER0_FREQ_MAX, MAX_FREQ);
 #ifndef CONFIG_EXYNOS7580_QUAD
-		pm_qos_add_request(&cluster_qos_max[CL_ONE], PM_QOS_CLUSTER1_FREQ_MAX, apll_freq[0].freq / 1000);
-		maxlock_freq = apll_freq[0].freq / 1000;
+		pm_qos_add_request(&cluster_qos_max[CL_ONE], PM_QOS_CLUSTER1_FREQ_MAX, MAX_FREQ);
+		maxlock_freq = MAX_FREQ;
 #endif
 	}
 
