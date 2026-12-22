@@ -478,7 +478,7 @@ static irqreturn_t w1_detect_irq(int irq, void *dev_id)
 	struct w1_bus_master *dev = dev_id;
 
 	pr_info("%s : Inside W1 IRQ Handler\n", __func__);
-	schedule_delayed_work(&dev->w1_irqwork, 100);
+	schedule_delayed_work(&dev->w1_irqwork, HZ);
 #else
 	pr_info("%s : Factory mode Inside W1 IRQ Handler do nothing\n", __func__);
 #endif

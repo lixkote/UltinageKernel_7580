@@ -90,13 +90,14 @@ static struct hotplug_hstate hstate_set[] = {
 };
 
 static struct exynos_hotplug_ctrl ctrl_hotplug = {
-	.sampling_rate = 100,		/* ms */
+	/* stock wanted 9+ threads for half a second to wake cluster 1, way too lazy */
+	.sampling_rate = 50,		/* ms */
 	.down_freq = 800000,		/* MHz */
-	.up_freq = 1300000,		/* MHz */
-	.up_threshold = 3,
-	.down_threshold = 3,
-	.up_tasks = 8,
-	.down_tasks = 6,
+	.up_freq = 1100000,		/* MHz */
+	.up_threshold = 1,
+	.down_threshold = 20,
+	.up_tasks = 4,
+	.down_tasks = 4,
 	.force_hstate = -1,
 	.min_lock = -1,
 	.max_lock = -1,

@@ -915,7 +915,7 @@ static ssize_t sec_nfc_test_show(struct class *class,
 		goto exit;
 	}
 
-	timeout = wait_event_interruptible_timeout(g_nfc_info->i2c_info.read_wait, nfc_int_wait, 100);
+	timeout = wait_event_interruptible_timeout(g_nfc_info->i2c_info.read_wait, nfc_int_wait, HZ);
 	ret = sec_nfc_i2c_read(buf, 16);
 	if (ret < 0) {
 		pr_info("NFC_TEST: i2c read error %d\n", ret);
