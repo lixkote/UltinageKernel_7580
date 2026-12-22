@@ -36,7 +36,9 @@ Ultimate performance-focused kernel for **LineageOS 18.1** on **Exynos 7580** de
 * GPU overclocked to **800 MHz** for smoother UI performance
 * Better, quicker GPU wake-up
 * Fine-tuned CPU & GPU frequencies for improved smoothness and battery life
-* CPU overclocked to **1.7 GHz**
+* CPU overclocked to **1.8 GHz**
+* Second cluster wakes up much faster, 300 Hz tick, less debug junk
+* Fixed CPU thermal throttling above 101°C
 
 ---
 
